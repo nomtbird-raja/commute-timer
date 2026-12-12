@@ -57,6 +57,13 @@
   .cd.soon { color: var(--warn); }
   .cd.now { color: var(--hot); }
   .cd small { font-size: .6em; font-weight: 400; color: var(--sub); margin-left: 1px; }
+  .card[data-id] { cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; }
+  .more { padding: 9px 14px; border-top: 1px solid var(--line); text-align: center; font-size: 13px; color: var(--sub); }
+  /* 一色小学校に止まる便 */
+  .row.mark { background: rgba(60, 200, 120, .12); box-shadow: inset 4px 0 0 #3cc878; }
+  .row.first.mark { background: rgba(60, 200, 120, .2); }
+  .badge.stop { background: #1f5a3a; color: #9ff0c0; font-weight: 700; }
+  .stoptag { font-size: 11px; color: #6fdc9a; white-space: nowrap; }
   .empty { padding: 12px 14px 14px; color: var(--sub); font-size: 14px; border-top: 1px solid var(--line); }
 
   /* 設定画面 */
@@ -108,7 +115,11 @@
 <script>
 (() => {
   const KEY = 'commuteTimer.data.v1';
-  const SHOW = 3;              // 各路線に表示する本数
+  const SHOW = 2;              // 各路線に表示する本数（通常）
+  const SHOW_MORE = 6;         // 路線をタップして広げたときの本数
+  const expanded = new Set();  // 広げている路線のID
+  // 色分けする便：帰りの京急バスのうち一色小学校に止まる系統（逗14・逗15・逗16＝葉山大道経由）
+  const MARK = { 'bus-back': { test: (x) => /^逗1[456]$/.test(x.kind), label: '一色小学校に停車' } };
   const DAY_START = 3 * 3600;  // 3時までは前日の続きとして扱う（深夜便のため）
   // 表示順（ここに無い路線はデータの並び順で後ろに付く）
   const ORDER = ['bus-back', 'tokyu-shibuya', 'jr-shibuya', 'bus-go', 'jr-zushi', 'keikyu-zushi'];
@@ -201,7 +212,10 @@
       .sort((a, b) => rank(a.r.id) - rank(b.r.id) || a.i - b.i)
       .map(({ r }) => r);
     board.innerHTML = routes.map((r) => {
-      const next = r._deps.filter((x) => x.sec > now).slice(0, SHOW);
+      const open = expanded.has(r.id);
+      const upcoming = r._deps.filter((x) => x.sec > now);
+      const next = upcoming.slice(0, open ? SHOW_MORE : SHOW);
+      const mark = MARK[r.id];
       let rows;
       if (next.length === 0) {
         const first = r._deps[0];
@@ -210,15 +224,18 @@
         rows = next.map((x, i) => {
           const left = x.sec - now;
           const cls = left <= 60 ? 'cd now' : left <= 300 ? 'cd soon' : 'cd';
-          return `<div class="row${i === 0 ? ' first' : ''}">
+          const hit = mark && mark.test(x);
+          return `<div class="row${i === 0 ? ' first' : ''}${hit ? ' mark' : ''}">
             <div class="t num">${dispTime(x.time)}</div>
-            <div class="meta"><span class="${kindClass(x.kind)}">${esc(x.kind)}</span><span class="dest">${esc(x.dest)}</span></div>
+            <div class="meta"><span class="${hit ? 'badge stop' : kindClass(x.kind)}">${esc(x.kind)}</span>${hit ? `<span class="stoptag">${esc(mark.label)}</span>` : ''}<span class="dest">${esc(x.dest)}</span></div>
             <div class="${cls} num">${fmtCountdown(left)}</div>
           </div>`;
         }).join('');
       }
-      return `<section class="card" style="--c:${esc(r.color || '#4fb3ff')}">
-        <h2>${esc(r.name)} <span class="route">${esc(r.from)} → ${esc(r.to)}</span></h2>${rows}</section>`;
+      const more = upcoming.length > SHOW
+        ? `<div class="more">${open ? '▲ 閉じる' : `▼ タップで${Math.min(SHOW_MORE, upcoming.length)}本表示`}</div>` : '';
+      return `<section class="card" data-id="${esc(r.id)}" style="--c:${esc(r.color || '#4fb3ff')}">
+        <h2>${esc(r.name)} <span class="route">${esc(r.from)} → ${esc(r.to)}</span></h2>${rows}${more}</section>`;
     }).join('');
   }
 
@@ -278,6 +295,14 @@
     data = null;
     showSettings(true);
   };
+  // 路線カードをタップすると本数を増やす／戻す（表示は毎秒作り直すので親要素で受ける）
+  $('board').addEventListener('click', (e) => {
+    const card = e.target.closest('.card[data-id]');
+    if (!card) return;
+    const id = card.dataset.id;
+    if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+    render();
+  });
   document.querySelectorAll('.tab').forEach((b) => {
     b.onclick = () => {
       dir = b.dataset.dir;
