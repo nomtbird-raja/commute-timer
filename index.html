@@ -146,8 +146,16 @@
       if (raw) data = prepare(validate(JSON.parse(raw)));
     } catch (e) { data = null; }
   }
+  // 送信経路で前後に余計な文字が付いたり、引用符が全角化されることがあるので整えてから読む
+  function cleanText(text) {
+    let t = text.replace(/^﻿/, '').replace(/[​-‍⁠ ]/g, ' ');
+    t = t.replace(/[“”„‟″＂]/g, '"');
+    const s = t.indexOf('{'), e = t.lastIndexOf('}');
+    if (s >= 0 && e > s) t = t.slice(s, e + 1);
+    return t;
+  }
   function save(text) {
-    const obj = validate(JSON.parse(text.replace(/^﻿/, '')));
+    const obj = validate(JSON.parse(cleanText(text)));
     localStorage.setItem(KEY, JSON.stringify(obj));
     data = prepare(obj);
   }
@@ -227,7 +235,7 @@
       window.scrollTo(0, 0);
     }
   }
-  function doImport(text) {
+  function doImport(text, fileInfo) {
     const msg = $('importMsg');
     try {
       save(text);
@@ -238,7 +246,21 @@
     } catch (e) {
       msg.className = 'msg ng';
       msg.textContent = '読み込めませんでした：' + (e instanceof SyntaxError ? 'データが途中で切れているか、形式が違います' : e.message);
+      // 原因調査用：届いた中身の概要を表示（正しいデータは約19,000文字で { で始まり } で終わる）
+      const head = text.slice(0, 40).replace(/\s+/g, ' ');
+      const tail = text.slice(-20).replace(/\s+/g, ' ');
+      const detail = document.createElement('div');
+      detail.style.cssText = 'margin-top:6px;color:#9aa3ae;font-size:12px;word-break:break-all';
+      detail.textContent = `【確認用】${fileInfo ? `ファイル名: ${fileInfo.name} / ${fileInfo.size}バイト / ` : '貼り付け / '}文字数: ${text.length} / 先頭: ${head} / 末尾: ${tail}`;
+      msg.appendChild(detail);
     }
+  }
+  // 文字コードを判定してファイルを文字列にする（UTF-8 / UTF-16）
+  function decodeFile(buf) {
+    const b = new Uint8Array(buf);
+    if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf);
+    if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(buf);
+    return new TextDecoder('utf-8').decode(buf);
   }
 
   $('openSettings').onclick = () => showSettings($('settings').hidden);
@@ -247,7 +269,7 @@
   $('fileInput').onchange = (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    f.text().then(doImport);
+    f.arrayBuffer().then((buf) => doImport(decodeFile(buf), { name: f.name, size: f.size }));
     e.target.value = '';
   };
   $('clearBtn').onclick = () => {
