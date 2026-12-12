@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="通勤タイマー">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>通勤タイマー</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1e2127; --panel2: #262a31; --line: #323741;
+    --text: #eef0f3; --sub: #9aa3ae; --accent: #4fb3ff; --warn: #ffb547; --hot: #ff5d5d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-text-size-adjust: 100%; }
+  body { padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 16px); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: 10px 14px 0; border-bottom: 1px solid var(--line); }
+  .topbar { display: flex; align-items: center; justify-content: space-between; }
+  .clock { font-size: 28px; font-weight: 700; letter-spacing: .02em; }
+  .date { color: var(--sub); font-size: 13px; margin-left: 8px; }
+  .iconbtn { background: none; border: 0; color: var(--sub); font-size: 22px; padding: 6px 8px; cursor: pointer; }
+  .tabs { display: flex; gap: 6px; margin-top: 8px; }
+  .tab { flex: 1; padding: 11px 0; font-size: 17px; font-weight: 700; color: var(--sub);
+    background: none; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+  .notice { margin: 10px 14px 0; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+    background: #3a2f17; color: var(--warn); }
+
+  main { padding: 6px 12px; }
+  .card { background: var(--panel); border-radius: 14px; margin-top: 12px; overflow: hidden;
+    border-left: 5px solid var(--c, var(--accent)); }
+  .card h2 { margin: 0; padding: 11px 14px 6px; font-size: 16px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .card h2 .route { color: var(--sub); font-size: 12px; font-weight: 400; }
+  .row { display: grid; grid-template-columns: 82px 1fr auto; align-items: center; gap: 8px;
+    padding: 8px 14px; border-top: 1px solid var(--line); }
+  .row .t { font-size: 20px; font-weight: 700; }
+  .row .meta { min-width: 0; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 4px;
+    background: var(--panel2); color: var(--text); margin-right: 4px; white-space: nowrap; }
+  .badge.rapid { background: #4a2330; color: #ffb3c4; }
+  .dest { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; margin-top: 2px; }
+  .cd { font-size: 18px; font-weight: 700; text-align: right; white-space: nowrap; }
+  .row.first { background: var(--panel2); padding-top: 12px; padding-bottom: 12px; }
+  .row.first .t { font-size: 26px; }
+  .row.first .cd { font-size: 30px; }
+  .cd.soon { color: var(--warn); }
+  .cd.now { color: var(--hot); }
+  .cd small { font-size: .6em; font-weight: 400; color: var(--sub); margin-left: 1px; }
+  .empty { padding: 12px 14px 14px; color: var(--sub); font-size: 14px; border-top: 1px solid var(--line); }
+
+  /* 設定画面 */
+  .sheet { padding: 14px; }
+  .sheet h2 { font-size: 18px; margin: 6px 0 10px; }
+  .sheet p { color: var(--sub); font-size: 14px; line-height: 1.6; margin: 6px 0; }
+  textarea { width: 100%; height: 160px; background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 13px; }
+  .btn { display: block; width: 100%; margin-top: 10px; padding: 13px; font-size: 16px; font-weight: 700;
+    border-radius: 10px; border: 0; background: var(--accent); color: #06121d; cursor: pointer; }
+  .btn.sub { background: var(--panel2); color: var(--text); }
+  .btn.danger { background: none; color: var(--hot); border: 1px solid #5a2a2a; }
+  .msg { margin-top: 10px; font-size: 14px; }
+  .msg.ok { color: #6fdc8c; } .msg.ng { color: var(--hot); }
+  .info { background: var(--panel); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 8px 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="topbar">
+    <div><span id="clock" class="clock num">--:--:--</span><span id="date" class="date"></span></div>
+    <button id="openSettings" class="iconbtn" aria-label="データ設定">⚙</button>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-dir="back" aria-selected="true">帰り</button>
+    <button class="tab" role="tab" data-dir="go" aria-selected="false">行き</button>
+  </div>
+</header>
+
+<div id="weekendNotice" class="notice" hidden>今日は土休日です。表示しているのは平日ダイヤなので、実際の発車時刻とは違います。</div>
+
+<main id="board"></main>
+
+<section id="settings" class="sheet" hidden>
+  <h2>時刻表データ</h2>
+  <div id="dataInfo" class="info"></div>
+  <p>時刻データはこのスマホの中だけに保存されます。インターネット上には置きません。</p>
+  <p>Claudeが作ったデータ（weekday.json）を、ファイルで選ぶか、中身を下に貼り付けて読み込んでください。</p>
+  <label class="btn sub" for="fileInput" style="text-align:center">ファイルを選んで読み込む</label>
+  <input id="fileInput" type="file" accept=".json,application/json,text/plain" hidden>
+  <textarea id="pasteArea" placeholder="ここにデータを貼り付け"></textarea>
+  <button id="importBtn" class="btn">貼り付けたデータを読み込む</button>
+  <div id="importMsg" class="msg"></div>
+  <button id="closeSettings" class="btn sub">時刻表に戻る</button>
+  <button id="clearBtn" class="btn danger">保存したデータを削除</button>
+</section>
+
+<script>
+(() => {
+  const KEY = 'commuteTimer.data.v1';
+  const SHOW = 3;              // 各路線に表示する本数
+  const DAY_START = 3 * 3600;  // 3時までは前日の続きとして扱う（深夜便のため）
+  // 表示順（ここに無い路線はデータの並び順で後ろに付く）
+  const ORDER = ['bus-back', 'tokyu-shibuya', 'jr-shibuya', 'bus-go', 'jr-zushi', 'keikyu-zushi'];
+  const rank = (id) => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i; };
+
+  const $ = (id) => document.getElementById(id);
+  let data = null;
+  let dir = 'back';            // 起動時は常に「帰り」
+
+  // ---------- データ ----------
+  function parseTime(s) {
+    const [h, m] = s.split(':').map(Number);
+    return h * 3600 + m * 60;
+  }
+  function validate(obj) {
+    if (!obj || obj.app !== 'commute-timer' || !Array.isArray(obj.routes)) throw new Error('通勤タイマー用のデータではありません');
+    for (const r of obj.routes) {
+      if (!r.id || !r.name || !['go', 'back'].includes(r.dir) || !Array.isArray(r.deps)) throw new Error('路線データの形式が正しくありません');
+      for (const d of r.deps) if (!/^\d{2}:\d{2}\|/.test(d)) throw new Error('時刻の形式が正しくありません: ' + d);
+    }
+    return obj;
+  }
+  function prepare(obj) {
+    for (const r of obj.routes) {
+      r._deps = r.deps.map((s) => {
+        const [time, kind, dest] = s.split('|');
+        return { time, kind: kind || '', dest: dest || '', sec: parseTime(time) };
+      }).sort((a, b) => a.sec - b.sec);
+    }
+    return obj;
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) data = prepare(validate(JSON.parse(raw)));
+    } catch (e) { data = null; }
+  }
+  function save(text) {
+    const obj = validate(JSON.parse(text.replace(/^﻿/, '')));
+    localStorage.setItem(KEY, JSON.stringify(obj));
+    data = prepare(obj);
+  }
+
+  // ---------- 表示 ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function nowSec(d) {
+    let s = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    if (s < DAY_START) s += 86400;
+    return s;
+  }
+  function fmtCountdown(sec) {
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    if (h > 0) return `${h}<small>時間</small>${pad(m)}<small>分</small>`;
+    return `${m}<small>分</small>${pad(s)}<small>秒</small>`;
+  }
+  function kindClass(kind) {
+    return /快速|特急|急行|ライナー|特快/.test(kind) ? 'badge rapid' : 'badge';
+  }
+  function dispTime(t) {
+    const [h, m] = t.split(':').map(Number);
+    return `${pad(h % 24)}:${pad(m)}`;
+  }
+
+  function render() {
+    const d = new Date();
+    $('clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    $('date').textContent = `${d.getMonth() + 1}/${d.getDate()}(${'日月火水木金土'[d.getDay()]})`;
+    const svc = new Date(d.getTime() - DAY_START * 1000).getDay();
+    $('weekendNotice').hidden = !(svc === 0 || svc === 6);
+
+    const board = $('board');
+    if (!data) {
+      board.innerHTML = `<div class="card"><div class="empty">時刻表データがまだありません。右上の ⚙ から読み込んでください。</div></div>`;
+      return;
+    }
+    const now = nowSec(d);
+    const routes = data.routes
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => r.dir === dir)
+      .sort((a, b) => rank(a.r.id) - rank(b.r.id) || a.i - b.i)
+      .map(({ r }) => r);
+    board.innerHTML = routes.map((r) => {
+      const next = r._deps.filter((x) => x.sec > now).slice(0, SHOW);
+      let rows;
+      if (next.length === 0) {
+        const first = r._deps[0];
+        rows = `<div class="empty">本日の運行は終了しました${first ? `（始発 ${dispTime(first.time)}）` : ''}</div>`;
+      } else {
+        rows = next.map((x, i) => {
+          const left = x.sec - now;
+          const cls = left <= 60 ? 'cd now' : left <= 300 ? 'cd soon' : 'cd';
+          return `<div class="row${i === 0 ? ' first' : ''}">
+            <div class="t num">${dispTime(x.time)}</div>
+            <div class="meta"><span class="${kindClass(x.kind)}">${esc(x.kind)}</span><span class="dest">${esc(x.dest)}</span></div>
+            <div class="${cls} num">${fmtCountdown(left)}</div>
+          </div>`;
+        }).join('');
+      }
+      return `<section class="card" style="--c:${esc(r.color || '#4fb3ff')}">
+        <h2>${esc(r.name)} <span class="route">${esc(r.from)} → ${esc(r.to)}</span></h2>${rows}</section>`;
+    }).join('');
+  }
+
+  // ---------- 設定画面 ----------
+  function showSettings(open) {
+    $('settings').hidden = !open;
+    $('board').hidden = open;
+    document.querySelector('.tabs').hidden = open;
+    $('importMsg').textContent = '';
+    if (open) {
+      $('dataInfo').textContent = data
+        ? `保存済み：${data.routes.length}路線 ／ データ作成日 ${data.updated || '不明'}`
+        : 'まだデータがありません';
+      window.scrollTo(0, 0);
+    }
+  }
+  function doImport(text) {
+    const msg = $('importMsg');
+    try {
+      save(text);
+      msg.className = 'msg ok';
+      msg.textContent = `読み込みました（${data.routes.length}路線、データ作成日 ${data.updated || '不明'}）`;
+      $('pasteArea').value = '';
+      $('dataInfo').textContent = `保存済み：${data.routes.length}路線 ／ データ作成日 ${data.updated || '不明'}`;
+    } catch (e) {
+      msg.className = 'msg ng';
+      msg.textContent = '読み込めませんでした：' + (e instanceof SyntaxError ? 'データが途中で切れているか、形式が違います' : e.message);
+    }
+  }
+
+  $('openSettings').onclick = () => showSettings($('settings').hidden);
+  $('closeSettings').onclick = () => { showSettings(false); render(); };
+  $('importBtn').onclick = () => doImport($('pasteArea').value);
+  $('fileInput').onchange = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    f.text().then(doImport);
+    e.target.value = '';
+  };
+  $('clearBtn').onclick = () => {
+    if (!confirm('保存した時刻表データを削除しますか？')) return;
+    localStorage.removeItem(KEY);
+    data = null;
+    showSettings(true);
+  };
+  document.querySelectorAll('.tab').forEach((b) => {
+    b.onclick = () => {
+      dir = b.dataset.dir;
+      document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t === b)));
+      render();
+    };
+  });
+
+  // 秒の切り替わりに合わせて更新
+  function tick() {
+    render();
+    setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+  }
+
+  load();
+  if (!data) showSettings(true);
+  tick();
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js');
+  }
+})();
+</script>
+</body>
+</html>

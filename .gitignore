@@ -1,0 +1,4 @@
+# 時刻表データは各社・駅探の規約により公開しない（端末内にのみ保存する）
+*.json
+!manifest.webmanifest
+_test*
