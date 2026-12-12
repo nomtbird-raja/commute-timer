@@ -64,6 +64,22 @@
   .row.first.mark { background: rgba(60, 200, 120, .2); }
   .badge.stop { background: #1f5a3a; color: #9ff0c0; font-weight: 700; }
   .stoptag { font-size: 11px; color: #6fdc9a; white-space: nowrap; }
+  /* 終電タブ */
+  .lnote { padding: 0 14px 8px; font-size: 12px; color: var(--sub); }
+  .lgroup { border-top: 1px solid var(--line); }
+  .lfrom { padding: 8px 14px 2px; font-size: 14px; font-weight: 700; color: var(--accent); }
+  .lrow { padding: 7px 14px 9px; }
+  .lrow.final { background: var(--panel2); }
+  .lrow.past { opacity: .4; }
+  .lhead { display: flex; align-items: baseline; gap: 8px; }
+  .lhead .t { font-size: 22px; font-weight: 700; }
+  .lhead .sub { font-size: 12px; color: var(--sub); flex: 1; white-space: nowrap; }
+  .lhead .cd { font-size: 20px; }
+  .lrow.final .lhead .t { font-size: 26px; }
+  .lrow.final .lhead .cd { font-size: 26px; }
+  .lroute { font-size: 12px; color: var(--sub); margin-top: 3px; line-height: 1.5; }
+  .badge.final { background: #5a1f2a; color: #ffb3c4; font-weight: 700; }
+  .cd.gone { font-size: 14px !important; color: var(--sub); font-weight: 400; }
   .empty { padding: 12px 14px 14px; color: var(--sub); font-size: 14px; border-top: 1px solid var(--line); }
 
   /* 設定画面 */
@@ -91,6 +107,7 @@
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" data-dir="back" aria-selected="true">帰り</button>
     <button class="tab" role="tab" data-dir="go" aria-selected="false">行き</button>
+    <button class="tab" role="tab" data-dir="last" aria-selected="false">終電</button>
   </div>
 </header>
 
@@ -139,6 +156,11 @@
     for (const r of obj.routes) {
       if (!r.id || !r.name || !['go', 'back'].includes(r.dir) || !Array.isArray(r.deps)) throw new Error('路線データの形式が正しくありません');
       for (const d of r.deps) if (!/^\d{2}:\d{2}\|/.test(d)) throw new Error('時刻の形式が正しくありません: ' + d);
+    }
+    for (const t of obj.lastTrains || []) {
+      for (const g of t.groups || []) for (const x of g.trains || []) {
+        if (!/^\d{2}:\d{2}$/.test(x.dep) || !/^\d{2}:\d{2}$/.test(x.arr)) throw new Error('終電データの時刻の形式が正しくありません');
+      }
     }
     return obj;
   }
@@ -206,6 +228,7 @@
       return;
     }
     const now = nowSec(d);
+    if (dir === 'last') { board.innerHTML = renderLast(now); return; }
     const routes = data.routes
       .map((r, i) => ({ r, i }))
       .filter(({ r }) => r.dir === dir)
@@ -236,6 +259,38 @@
         ? `<div class="more">${open ? '▲ 閉じる' : `▼ タップで${Math.min(SHOW_MORE, upcoming.length)}本表示`}</div>` : '';
       return `<section class="card" data-id="${esc(r.id)}" style="--c:${esc(r.color || '#4fb3ff')}">
         <h2>${esc(r.name)} <span class="route">${esc(r.from)} → ${esc(r.to)}</span></h2>${rows}${more}</section>`;
+    }).join('');
+  }
+
+  // 終電タブ：目的ごと（①終電バスに間に合う ②逗子駅の終電）に、出発駅別の「1本前」「最終」を表示
+  function renderLast(now) {
+    const list = data.lastTrains || [];
+    if (!list.length) {
+      return `<div class="card"><div class="empty">終電のデータがありません。⚙ から新しいデータを読み込んでください。</div></div>`;
+    }
+    return list.map((t, ti) => {
+      const groups = (t.groups || []).map((g) => {
+        const trains = (g.trains || []).map((x) => ({ ...x, sec: parseTime(x.dep) })).sort((a, b) => a.sec - b.sec);
+        const allGone = trains.every((x) => x.sec <= now);
+        const rows = trains.map((x) => {
+          const left = x.sec - now;
+          const gone = left <= 0;
+          const cls = gone ? 'cd gone' : left <= 60 ? 'cd now' : left <= 300 ? 'cd soon' : 'cd';
+          const isLast = x.label === '最終';
+          return `<div class="lrow${isLast ? ' final' : ''}${gone ? ' past' : ''}">
+            <div class="lhead">
+              <span class="badge ${isLast ? 'final' : ''}">${esc(x.label)}</span>
+              <span class="t num">${dispTime(x.dep)}</span><span class="sub">発 → 逗子 ${dispTime(x.arr)}着</span>
+              <span class="${cls} num">${gone ? '発車済み' : fmtCountdown(left)}</span>
+            </div>
+            <div class="lroute">${esc(x.route)}</div>
+          </div>`;
+        }).join('');
+        return `<div class="lgroup"><div class="lfrom">${esc(g.from)}発</div>${rows}${allGone ? '<div class="empty">今日はもう間に合う電車がありません</div>' : ''}</div>`;
+      }).join('');
+      return `<section class="card" style="--c:${ti === 0 ? '#3cc878' : '#b37bff'}">
+        <h2>${ti === 0 ? '①' : '②'} ${esc(t.title)}</h2>
+        <div class="lnote">${esc(t.note || '')}</div>${groups}</section>`;
     }).join('');
   }
 
